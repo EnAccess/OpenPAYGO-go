@@ -48,10 +48,10 @@
   "expected_days_remaining": 2997
  },
  {
-  "description": "BUG: same token again, should be ALREADY_USED with 2997 days remaining",
+  "description": "Same token again: no days added",
   "token": "862072960009",
-  "expected_result": "ACCEPTED",
+  "expected_result": "ALREADY_USED",
   "expected_count": 6,
-  "expected_days_remaining": 3996
+  "expected_days_remaining": 2997
  }
 ]

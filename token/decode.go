@@ -39,19 +39,19 @@ func Decode(cfg Config, code string, lastCount int, usedCounts []int) (Decoded, 
 	start := cfg.startingCode()
 	payload := f.Payload(n, start)
 
-	maxCount := lastCount + maxTokenJump
-	if !f.Extended && payload == counterSyncValue {
-		maxCount = lastCount + maxTokenJumpCounterSync
-	}
 	if len(usedCounts) == 0 {
 		usedCounts = countsUpTo(lastCount)
 	}
 
-	// An older match can be a collision at a used count, so later ones are tried.
+	// An older match can be a collision at a used count, and a match too far ahead
+	// for its type can be followed by one of the other type, so later ones are tried.
 	used := false
-	for _, count := range f.MatchingCounts(n, start, [16]byte(cfg.Key), maxCount) {
+	for _, count := range f.MatchingCounts(n, start, [16]byte(cfg.Key), lastCount+maxTokenJumpCounterSync) {
 		t, value := typeAndValue(payload, count, f.Extended, cfg.valueDivider())
-		if !countIsValid(count, lastCount, payload, t, usedCounts) {
+		if count > lastCount+maxJump(t) {
+			continue
+		}
+		if !countIsValid(count, lastCount, t, usedCounts) {
 			used = true
 			continue
 		}
@@ -59,7 +59,7 @@ func Decode(cfg Config, code string, lastCount int, usedCounts []int) (Decoded, 
 			Type:       t,
 			Value:      value,
 			Count:      count,
-			UsedCounts: updateUsedCounts(usedCounts, payload, count, t),
+			UsedCounts: updateUsedCounts(usedCounts, count, t),
 		}, nil
 	}
 	if used {
@@ -78,14 +78,18 @@ func countsUpTo(highest int) []int {
 	return counts
 }
 
+// maxJump returns how far ahead of the last count a token of type t may be.
+func maxJump(t Type) int {
+	if t == CounterSync {
+		return maxTokenJumpCounterSync
+	}
+	return maxTokenJump
+}
+
 // countIsValid reports whether a token at count is accepted. How far ahead it may
 // be is checked by the caller.
-//
-// The CounterSync payload is checked on extended tokens too, although they have no
-// reserved payloads: an extended SetTime or AddTime token carrying 999 is accepted
-// within 64 counts behind, like a CounterSync token.
-func countIsValid(count, lastCount int, payload uint64, t Type, usedCounts []int) bool {
-	if payload == counterSyncValue {
+func countIsValid(count, lastCount int, t Type, usedCounts []int) bool {
+	if t == CounterSync {
 		return count > lastCount-maxTokenJump
 	}
 	if count > lastCount {
@@ -99,9 +103,9 @@ func countIsValid(count, lastCount int, payload uint64, t Type, usedCounts []int
 // updateUsedCounts returns the used counts after accepting a token at count. An
 // AddTime token marks only its own count as used; any other token also marks every
 // count before it, so older AddTime tokens cannot add time on top of it.
-func updateUsedCounts(past []int, payload uint64, count int, t Type) []int {
+func updateUsedCounts(past []int, count int, t Type) []int {
 	all := countsUpTo(max(count, slices.Max(past)))
-	if t != AddTime || payload == counterSyncValue || payload == paygDisableValue {
+	if t != AddTime {
 		return all
 	}
 	return slices.DeleteFunc(all, func(c int) bool {

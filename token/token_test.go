@@ -222,6 +222,50 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// Extended tokens have no reserved payloads, so values that are reserved on
+// standard tokens must not let an extended token be entered twice.
+func TestDecodeExtendedReplay(t *testing.T) {
+	cfg := Config{Key: mustParseKey(t, sampleKey), Extended: true}
+	for _, typ := range []Type{AddTime, SetTime} {
+		for _, value := range []float64{995, 998, 999, 1000} {
+			tok, err := Encode(cfg, 0, typ, value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := Decode(cfg, tok.Code, 0, nil)
+			if err != nil {
+				t.Fatalf("%v %v: %v", typ, value, err)
+			}
+			if _, err := Decode(cfg, tok.Code, got.Count, got.UsedCounts); !errors.Is(err, ErrAlreadyUsed) {
+				t.Errorf("%v %v entered again: got %v, want ErrAlreadyUsed", typ, value, err)
+			}
+		}
+	}
+}
+
+// An extended AddTime token of 998 or 999 days marks only its own count as used,
+// so an older AddTime token can still be entered after it.
+func TestDecodeOlderAddTimeAfterExtended(t *testing.T) {
+	cfg := Config{Key: mustParseKey(t, sampleKey), Extended: true}
+	for _, value := range []float64{998, 999} {
+		older, err := Encode(cfg, 0, AddTime, 7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newer, err := Encode(cfg, older.Count, AddTime, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Decode(cfg, newer.Code, 0, nil)
+		if err != nil {
+			t.Fatalf("%v: %v", value, err)
+		}
+		if _, err := Decode(cfg, older.Code, got.Count, got.UsedCounts); err != nil {
+			t.Errorf("older AddTime after %v: %v", value, err)
+		}
+	}
+}
+
 func TestEncodeRounding(t *testing.T) {
 	cfg := Config{Key: mustParseKey(t, sampleKey)}
 	for _, c := range []struct{ value, want float64 }{{14.5, 14}, {15.5, 16}, {14.4, 14}, {14.6, 15}} {
